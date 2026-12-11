@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#006874" />
+      <stop offset="100%" stop-color="#004F58" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#bg)" />
+  <circle cx="256" cy="256" r="176" fill="#F4FAFB" />
+  <circle cx="256" cy="256" r="158" fill="none" stroke="#BFC8CA" stroke-width="4" />
+  <!-- Cardinal hour ticks -->
+  <rect x="249" y="108" width="14" height="32" rx="7" fill="#006874" />
+  <rect x="249" y="372" width="14" height="32" rx="7" fill="#006874" />
+  <rect x="108" y="249" width="32" height="14" rx="7" fill="#006874" />
+  <rect x="372" y="249" width="32" height="14" rx="7" fill="#006874" />
+  <!-- Hour hand (10:10) -->
+  <line x1="256" y1="256" x2="188" y2="196" stroke="#171D1E" stroke-width="18" stroke-linecap="round" />
+  <!-- Minute hand -->
+  <line x1="256" y1="256" x2="342" y2="176" stroke="#006874" stroke-width="14" stroke-linecap="round" />
+  <!-- Second hand accent -->
+  <line x1="256" y1="278" x2="256" y2="136" stroke="#BA1A1A" stroke-width="6" stroke-linecap="round" />
+  <circle cx="256" cy="256" r="14" fill="#006874" />
+  <circle cx="256" cy="256" r="5" fill="#F4FAFB" />
+</svg>

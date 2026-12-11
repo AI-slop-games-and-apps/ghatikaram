@@ -1,0 +1,5 @@
+meridian-clock (1.0.0-1) unstable; urgency=medium
+
+  * Initial release of Meridian Clock (Qt 6 QML Material 3).
+
+ -- Meridian Clock Contributors <maintainers@example.org>  Thu, 11 Dec 2026 05:00:00 +0000

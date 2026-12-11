@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Meridian Clock
+Comment=Material 3 World Clock, Alarms, Timers, and Stopwatch
+Exec=meridian-clock
+Icon=meridian-clock
+Terminal=false
+Categories=Utility;Clock;

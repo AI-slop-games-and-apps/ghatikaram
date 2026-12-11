@@ -1,0 +1,249 @@
+name: Cross-Platform Build & Release
+
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+env:
+  LANG: C.UTF-8
+  LC_ALL: C.UTF-8
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pages-build:
+    name: Web (GitHub Pages Build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Configure GitHub Pages
+        id: pages
+        if: github.event_name != 'pull_request'
+        uses: actions/configure-pages@v5
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --legacy-peer-deps
+          else
+            npm install --legacy-peer-deps --no-audit --no-fund
+          fi
+
+      - name: Run pure logic unit tests
+        run: npx --yes tsx --test src/utils/*.test.ts
+
+      - name: Typecheck
+        run: npm run lint
+
+      - name: Build web bundle
+        env:
+          VITE_BASE_PATH: ${{ github.event_name == 'pull_request' && './' || format('{0}/', steps.pages.outputs.base_path) }}
+        run: |
+          npm run build
+          touch dist/.nojekyll
+          cp dist/index.html dist/404.html
+
+      - name: Upload Pages artifact
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  pages-deploy:
+    name: Deploy Web to GitHub Pages
+    needs: [pages-build]
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+  debian:
+    name: Debian (.deb ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container:
+      image: debian:trixie
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt 6 and packaging tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build fakeroot dpkg-dev pkg-config \
+            qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools \
+            qml6-module-qtquick qml6-module-qtquick-controls \
+            qml6-module-qtquick-layouts qml6-module-qtquick-templates \
+            qml6-module-qtquick-window libgl1-mesa-dev
+
+      - name: Build and test Debian package
+        working-directory: qt-qml-app
+        run: |
+          chmod +x scripts/build-debian.sh
+          ./scripts/build-debian.sh "${{ matrix.arch }}"
+
+      - name: Upload Debian artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: meridian-clock-debian-${{ matrix.arch }}
+          path: qt-qml-app/build-debian-${{ matrix.arch }}/meridian-clock_*.deb
+
+  android:
+    name: Android (.apk ${{ matrix.abi }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            qt_arch: android_arm64_v8a
+          - abi: armeabi-v7a
+            qt_arch: android_armv7
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Ninja
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK & NDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: >
+            platforms;android-34
+            platforms;android-35
+            build-tools;35.0.1
+            ndk;27.2.12479018
+
+      - name: Install Qt 6 Host (Linux)
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.9.3'
+          host: 'linux'
+          target: 'desktop'
+          arch: 'linux_gcc_64'
+          modules: 'qtshadertools'
+          dir: '${{ runner.temp }}/qt-host'
+          cache: true
+
+      - name: Install Qt 6 Android (${{ matrix.abi }})
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.9.3'
+          host: 'all_os'
+          target: 'android'
+          arch: '${{ matrix.qt_arch }}'
+          modules: 'qtshadertools'
+          dir: '${{ runner.temp }}/qt-android'
+          cache: true
+
+      - name: Build, 16KB-align, sign, and verify APK
+        working-directory: qt-qml-app
+        env:
+          QT_HOST_PATH: '${{ runner.temp }}/qt-host/6.9.3/gcc_64'
+          QT_ANDROID_PATH: '${{ runner.temp }}/qt-android/6.9.3/${{ matrix.qt_arch }}'
+          ANDROID_NDK_ROOT: '${{ env.ANDROID_HOME }}/ndk/27.2.12479018'
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x scripts/build-android.sh
+          ./scripts/build-android.sh "${{ matrix.abi }}"
+
+      - name: Upload Android APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: meridian-clock-android-${{ matrix.abi }}
+          path: qt-qml-app/build-android-${{ matrix.abi }}/meridian-clock-android-${{ matrix.abi }}.apk
+
+  release:
+    name: Publish GitHub Release
+    needs: [debian, android]
+    if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-artifacts
+          merge-multiple: true
+
+      - name: Publish Release with retry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          retry() {
+            local n=1
+            local max=4
+            while true; do
+              "$@" && return 0
+              if [ "$n" -ge "$max" ]; then
+                return 1
+              fi
+              sleep $((n * 5))
+              n=$((n + 1))
+            done
+          }
+
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            if retry gh release view "$TAG" >/dev/null 2>&1; then
+              retry gh release upload "$TAG" release-artifacts/* --clobber
+            else
+              retry gh release create "$TAG" release-artifacts/* --generate-notes
+            fi
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git tag -f latest "$GITHUB_SHA"
+            git push -f origin refs/tags/latest
+            sleep 3
+            if retry gh release view latest >/dev/null 2>&1; then
+              retry gh release edit latest --target "$GITHUB_SHA" --title "Meridian Clock (Latest)"
+              retry gh release upload latest release-artifacts/* --clobber
+            else
+              retry gh release create latest release-artifacts/* --title "Meridian Clock (Latest)" --notes "Rolling cross-platform build for Debian Linux and Android."
+            fi
+          fi

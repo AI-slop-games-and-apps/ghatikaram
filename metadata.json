@@ -1,0 +1,6 @@
+{
+  "name": "Meridian Clock",
+  "description": "Cross-platform Material 3 clock app with world clock, alarms, timers, and precision stopwatch for Web, Debian Linux, and Android.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,108 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Canonical Material 3 Design Tokens (Seed: #006874)
+ * Mirrored identically in qt-qml-app/qml/MaterialTheme.qml
+ */
+:root {
+  --m3-primary: #006874;
+  --m3-on-primary: #ffffff;
+  --m3-primary-container: #97f0ff;
+  --m3-on-primary-container: #001f24;
+
+  --m3-secondary: #4a6267;
+  --m3-on-secondary: #ffffff;
+  --m3-secondary-container: #cde7ec;
+  --m3-on-secondary-container: #051f23;
+
+  --m3-tertiary: #525e7d;
+  --m3-on-tertiary: #ffffff;
+  --m3-tertiary-container: #dae2ff;
+  --m3-on-tertiary-container: #0e1b37;
+
+  --m3-surface: #f5fafb;
+  --m3-surface-container-lowest: #ffffff;
+  --m3-surface-container-low: #eff5f6;
+  --m3-surface-container: #e9eff0;
+  --m3-surface-container-high: #e3e9ea;
+  --m3-surface-container-highest: #dee3e5;
+
+  --m3-on-surface: #171d1e;
+  --m3-on-surface-variant: #3f484a;
+  --m3-outline: #6f797a;
+  --m3-outline-variant: #bfc8ca;
+
+  --m3-error: #ba1a1a;
+  --m3-on-error: #ffffff;
+  --m3-error-container: #ffdad6;
+  --m3-on-error-container: #410002;
+
+  --m3-dial-second: #c43728;
+  --m3-shadow: rgba(0, 31, 36, 0.06);
+}
+
+.dark {
+  --m3-primary: #4fd8eb;
+  --m3-on-primary: #00363d;
+  --m3-primary-container: #004f58;
+  --m3-on-primary-container: #97f0ff;
+
+  --m3-secondary: #b1cbd0;
+  --m3-on-secondary: #1c3438;
+  --m3-secondary-container: #334b4f;
+  --m3-on-secondary-container: #cde7ec;
+
+  --m3-tertiary: #bac6ea;
+  --m3-on-tertiary: #24304d;
+  --m3-tertiary-container: #3b4664;
+  --m3-on-tertiary-container: #dae2ff;
+
+  --m3-surface: #0e1415;
+  --m3-surface-container-lowest: #090f10;
+  --m3-surface-container-low: #171d1e;
+  --m3-surface-container: #1b2122;
+  --m3-surface-container-high: #252b2c;
+  --m3-surface-container-highest: #303637;
+
+  --m3-on-surface: #dee3e5;
+  --m3-on-surface-variant: #bfc8ca;
+  --m3-outline: #899294;
+  --m3-outline-variant: #3f484a;
+
+  --m3-error: #ffb4ab;
+  --m3-on-error: #690005;
+  --m3-error-container: #93000a;
+  --m3-on-error-container: #ffdad6;
+
+  --m3-dial-second: #ff7a6b;
+  --m3-shadow: rgba(0, 0, 0, 0.35);
+}
+
+@layer base {
+  html {
+    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    background-color: var(--m3-surface);
+    color: var(--m3-on-surface);
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  }
+
+  .font-mono-tabular {
+    font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .dark body {
+    letter-spacing: 0.01em;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

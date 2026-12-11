@@ -1,11 +1,61 @@
-<div align="center">
+# Meridian Clock
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Cross-platform Material 3 clock application shipping simultaneously to **Web (GitHub Pages)**, **Debian Linux (`.deb` for `amd64` and `arm64`)**, and **Android (`.apk` for `arm64-v8a` and `armeabi-v7a`)** from a single repository.
 
-  <h1>Built with AI Studio</h2>
+## Architecture & Data Flow
 
-  <p>The fastest path from prompt to production with Gemini.</p>
+Both targets follow the same unidirectional layering so features map file-for-file:
 
-  <a href="https://aistudio.google.com/apps">Start building</a>
+```text
+UI (React / Qt QML) -> App Logic (src/utils + hooks / ClockEngine) -> Platform Services (AudioService, StorageService)
+```
 
-</div>
+- UI components never call browser or OS APIs directly.
+- Light and Dark Material 3 tokens (seed `#006874`) are mirrored between `src/index.css` and `qt-qml-app/qml/MaterialTheme.qml`.
+- All timekeeping, world timezone calculations, and alarm/timer chimes run 100% locally.
+
+## Repository Map
+
+```text
+.
+├── .github/workflows/build.yml   # Unified CI: Web Pages + Debian (.deb) + Android (.apk) + Releases
+├── public/meridian-clock-icon.svg
+├── src/
+│   ├── components/               # Material 3 React views & dialogs
+│   ├── hooks/                    # useClockApp state bridge
+│   ├── services/                 # AudioService & StorageService
+│   └── utils/                    # Pure clock logic + node:test unit tests
+├── FEATURES.md                   # Cross-platform screen & behavior checklist
+└── qt-qml-app/                   # Self-contained Qt 6 QML + C++20 native app
+    ├── CMakeLists.txt
+    ├── qtquickcontrols2.conf
+    ├── src/                      # main.cpp, logic/ClockEngine, services/{Audio,Storage}Service
+    ├── qml/                      # MaterialTheme singleton, VectorIcon, views & Main.qml
+    ├── tests/                    # Qt Test unit tests (tst_clockengine.cpp)
+    ├── packaging/                # .desktop entry & hicolor SVG icon
+    ├── debian/                   # Debian packaging metadata
+    ├── android/                  # AndroidManifest.xml, adaptive icons & 5-density PNGs
+    └── scripts/                  # build-debian.sh & build-android.sh
+```
+
+## Development Commands
+
+### Web
+```bash
+npm install
+npx --yes tsx --test src/utils/*.test.ts
+npm run lint
+npm run build
+```
+
+### Debian Linux (`.deb`)
+```bash
+cd qt-qml-app
+./scripts/build-debian.sh amd64
+```
+
+### Android (`.apk`)
+```bash
+cd qt-qml-app
+./scripts/build-android.sh arm64-v8a
+```
