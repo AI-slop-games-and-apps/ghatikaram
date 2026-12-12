@@ -278,7 +278,7 @@ Flickable {
                         anchors.fill: parent
                         anchors.margins: 16
                         spacing: 6
-                        Label { text: qsTr("Meridian Clock"); font.bold: true; font.pixelSize: 15; color: MaterialTheme.onSurface }
+                        Label { text: qsTr("Clock (ഘടികാരം)"); font.bold: true; font.pixelSize: 15; color: MaterialTheme.onSurface }
                         Label { text: qsTr("Version 1.0.0 · Package ID: org.example.meridianclock · MIT License"); font.pixelSize: 12; color: MaterialTheme.onSurfaceVariant; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                         Label { text: qsTr("Cross-platform Material 3 clock sharing design tokens and logic across Web, Debian Linux (.deb), and Android (.apk)."); font.pixelSize: 13; color: MaterialTheme.onSurfaceVariant; wrapMode: Text.WordWrap; Layout.fillWidth: true }
                     }

@@ -2,13 +2,26 @@
 
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QSet>
+#include <QStringList>
 #include <QTimeZone>
+#include <QUuid>
 #include <QVariantMap>
+#include <algorithm>
+
+namespace {
+int toJsDayOfWeek(const QDate &date)
+{
+    // QDate::dayOfWeek(): 1=Mon..7=Sun -> normalize to 0=Sun..6=Sat matching Web
+    return date.dayOfWeek() % 7;
+}
+}
 
 ClockEngine::ClockEngine(QObject *parent)
     : QObject(parent)
     , m_audioService(this)
     , m_storageService(this)
+    , m_systemdAlarmService(this)
     , m_now(QDateTime::currentDateTime())
 {
     m_worldCities = {
@@ -20,22 +33,29 @@ ClockEngine::ClockEngine(QObject *parent)
 
     m_alarms = {
         QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("alarm-morning")},
             {QStringLiteral("hour"), 7},
             {QStringLiteral("minute"), 0},
             {QStringLiteral("label"), QStringLiteral("Morning routine")},
-            {QStringLiteral("repeat"), QStringLiteral("Weekdays")},
+            {QStringLiteral("repeatDays"), QVariantList{1, 2, 3, 4, 5}},
+            {QStringLiteral("tone"), QStringLiteral("dawn")},
             {QStringLiteral("enabled"), true},
+            {QStringLiteral("snoozedUntilMs"), qint64(0)},
         },
         QVariantMap{
+            {QStringLiteral("id"), QStringLiteral("alarm-winddown")},
             {QStringLiteral("hour"), 22},
             {QStringLiteral("minute"), 30},
             {QStringLiteral("label"), QStringLiteral("Wind down")},
-            {QStringLiteral("repeat"), QStringLiteral("Every day")},
+            {QStringLiteral("repeatDays"), QVariantList{0, 1, 2, 3, 4, 5, 6}},
+            {QStringLiteral("tone"), QStringLiteral("chime")},
             {QStringLiteral("enabled"), false},
+            {QStringLiteral("snoozedUntilMs"), qint64(0)},
         },
     };
 
     restoreState();
+    syncSystemdNextAlarm();
 
     connect(&m_heartbeat, &QTimer::timeout, this, &ClockEngine::onTick);
     m_heartbeat.start(100);
@@ -155,10 +175,51 @@ QVariantList ClockEngine::alarms() const
                            .arg(minute, 2, 10, QLatin1Char('0'))
                            .arg(hour >= 12 ? QStringLiteral("PM") : QStringLiteral("AM")));
         }
+        map.insert(QStringLiteral("repeat"), formatRepeatDays(map.value(QStringLiteral("repeatDays")).toList()));
         formatted.append(map);
     }
     return formatted;
 }
+
+QString ClockEngine::nextAlarmSummary() const
+{
+    QDateTime soonest;
+    QString label;
+    for (const QVariant &entry : m_alarms) {
+        const QVariantMap map = entry.toMap();
+        const QDateTime occ = computeNextOccurrence(map, m_now);
+        if (!occ.isValid()) continue;
+        if (!soonest.isValid() || occ < soonest) {
+            soonest = occ;
+            label = map.value(QStringLiteral("label")).toString();
+        }
+    }
+    if (!soonest.isValid()) {
+        return QStringLiteral("All alarms are currently off");
+    }
+
+    const qint64 totalMinutes = qMax<qint64>(1, (m_now.secsTo(soonest) + 59) / 60);
+    const qint64 days = totalMinutes / 1440;
+    const qint64 hours = (totalMinutes % 1440) / 60;
+    const qint64 mins = totalMinutes % 60;
+
+    QStringList parts;
+    if (days > 0) parts << QStringLiteral("%1 d").arg(days);
+    if (hours > 0) parts << QStringLiteral("%1 hr").arg(hours);
+    if (mins > 0 || parts.isEmpty()) parts << QStringLiteral("%1 min").arg(mins);
+
+    return QStringLiteral("Next alarm (%1) in %2").arg(label, parts.join(QLatin1Char(' ')));
+}
+
+QString ClockEngine::systemdAlarmStatus() const
+{
+    return m_systemdAlarmService.statusText();
+}
+
+bool ClockEngine::ringing() const { return m_ringing; }
+QString ClockEngine::ringingKind() const { return m_ringingKind; }
+QString ClockEngine::ringingTitle() const { return m_ringingTitle; }
+QString ClockEngine::ringingSubtitle() const { return m_ringingSubtitle; }
 
 QString ClockEngine::timerDisplay() const
 {
@@ -255,6 +316,58 @@ void ClockEngine::setDefaultTone(const QString &tone)
     emit settingsChanged();
 }
 
+void ClockEngine::setSystemdSyncEnabled(bool enabled)
+{
+    m_systemdAlarmService.setEnabled(enabled);
+}
+
+void ClockEngine::handleAlarmWakeLaunch(const QString &alarmId)
+{
+    emit alarmWakeRequested();
+    const QDateTime now = QDateTime::currentDateTime();
+
+    // If systemd woke the app slightly past the target second (e.g. up to 90s late after resume),
+    // trigger the matching enabled alarm immediately rather than waiting until tomorrow.
+    for (int i = 0; i < m_alarms.size(); ++i) {
+        QVariantMap alarm = m_alarms.at(i).toMap();
+        if (!alarm.value(QStringLiteral("enabled")).toBool()) continue;
+        const QString id = alarm.value(QStringLiteral("id")).toString();
+        if (!alarmId.isEmpty() && id != alarmId) continue;
+
+        const QDateTime scheduledToday(
+            now.date(),
+            QTime(alarm.value(QStringLiteral("hour")).toInt(), alarm.value(QStringLiteral("minute")).toInt(), 0));
+        const qint64 secsPast = scheduledToday.secsTo(now);
+        const qint64 snoozedUntil = alarm.value(QStringLiteral("snoozedUntilMs")).toLongLong();
+        const bool snoozeDue = snoozedUntil > 0 && now.toMSecsSinceEpoch() >= snoozedUntil;
+
+        if (snoozeDue || (secsPast >= 0 && secsPast <= 90)) {
+            const QString key = QStringLiteral("%1:%2").arg(id, scheduledToday.toString(Qt::ISODate));
+            if (m_lastTriggeredKeys.value(id) == key) {
+                continue;
+            }
+            m_lastTriggeredKeys.insert(id, key);
+            if (alarm.value(QStringLiteral("repeatDays")).toList().isEmpty()) {
+                alarm.insert(QStringLiteral("enabled"), false);
+            }
+            alarm.insert(QStringLiteral("snoozedUntilMs"), qint64(0));
+            m_alarms.replace(i, alarm);
+            persistState();
+            syncSystemdNextAlarm();
+            emit alarmsChanged();
+            triggerRing(
+                QStringLiteral("alarm"),
+                id,
+                alarm.value(QStringLiteral("label")).toString(),
+                QStringLiteral("%1:%2")
+                    .arg(alarm.value(QStringLiteral("hour")).toInt(), 2, 10, QLatin1Char('0'))
+                    .arg(alarm.value(QStringLiteral("minute")).toInt(), 2, 10, QLatin1Char('0')),
+                alarm.value(QStringLiteral("tone")).toString());
+            return;
+        }
+    }
+}
+
 void ClockEngine::addWorldCity(const QString &city, const QString &country, const QString &ianaId)
 {
     m_worldCities.append(QVariantMap{
@@ -274,18 +387,28 @@ void ClockEngine::removeWorldCity(int index)
     emit worldClocksChanged();
 }
 
-void ClockEngine::addAlarm(int hour, int minute, const QString &label, const QString &repeatText)
+void ClockEngine::addAlarm(
+    int hour,
+    int minute,
+    const QString &label,
+    const QVariantList &repeatDays,
+    const QString &tone)
 {
     const int safeH = qBound(0, hour, 23);
     const int safeM = qBound(0, minute, 59);
+    const QString id = QStringLiteral("alarm-%1").arg(QUuid::createUuid().toString(QUuid::Id128).left(8));
     m_alarms.append(QVariantMap{
+        {QStringLiteral("id"), id},
         {QStringLiteral("hour"), safeH},
         {QStringLiteral("minute"), safeM},
         {QStringLiteral("label"), label.trimmed().isEmpty() ? QStringLiteral("Alarm") : label.trimmed()},
-        {QStringLiteral("repeat"), repeatText.trimmed().isEmpty() ? QStringLiteral("Once") : repeatText.trimmed()},
+        {QStringLiteral("repeatDays"), repeatDays},
+        {QStringLiteral("tone"), tone.trimmed().isEmpty() ? m_defaultTone : tone.trimmed()},
         {QStringLiteral("enabled"), true},
+        {QStringLiteral("snoozedUntilMs"), qint64(0)},
     });
     persistState();
+    syncSystemdNextAlarm();
     emit alarmsChanged();
 }
 
@@ -294,8 +417,10 @@ void ClockEngine::toggleAlarm(int index)
     if (index < 0 || index >= m_alarms.size()) return;
     QVariantMap item = m_alarms.at(index).toMap();
     item.insert(QStringLiteral("enabled"), !item.value(QStringLiteral("enabled")).toBool());
+    item.insert(QStringLiteral("snoozedUntilMs"), qint64(0));
     m_alarms.replace(index, item);
     persistState();
+    syncSystemdNextAlarm();
     emit alarmsChanged();
 }
 
@@ -304,7 +429,53 @@ void ClockEngine::removeAlarm(int index)
     if (index < 0 || index >= m_alarms.size()) return;
     m_alarms.removeAt(index);
     persistState();
+    syncSystemdNextAlarm();
     emit alarmsChanged();
+}
+
+void ClockEngine::testAlarm(int index)
+{
+    if (index < 0 || index >= m_alarms.size()) return;
+    const QVariantMap alarm = m_alarms.at(index).toMap();
+    triggerRing(
+        QStringLiteral("alarm"),
+        alarm.value(QStringLiteral("id")).toString(),
+        alarm.value(QStringLiteral("label")).toString(),
+        QStringLiteral("Alarm preview"),
+        alarm.value(QStringLiteral("tone")).toString());
+}
+
+void ClockEngine::dismissRing()
+{
+    m_audioService.stopChime();
+    if (!m_ringing) return;
+    m_ringing = false;
+    m_ringingKind.clear();
+    m_ringingSourceId.clear();
+    m_ringingTitle.clear();
+    m_ringingSubtitle.clear();
+    emit ringingChanged();
+}
+
+void ClockEngine::snoozeRing(int snoozeMinutes)
+{
+    const int safeMins = qMax(1, snoozeMinutes);
+    if (m_ringingKind == QStringLiteral("alarm") && !m_ringingSourceId.isEmpty()) {
+        const qint64 snoozeUntil = QDateTime::currentDateTime().addSecs(safeMins * 60).toMSecsSinceEpoch();
+        for (int i = 0; i < m_alarms.size(); ++i) {
+            QVariantMap alarm = m_alarms.at(i).toMap();
+            if (alarm.value(QStringLiteral("id")).toString() == m_ringingSourceId) {
+                alarm.insert(QStringLiteral("enabled"), true);
+                alarm.insert(QStringLiteral("snoozedUntilMs"), snoozeUntil);
+                m_alarms.replace(i, alarm);
+                break;
+            }
+        }
+        persistState();
+        syncSystemdNextAlarm();
+        emit alarmsChanged();
+    }
+    dismissRing();
 }
 
 void ClockEngine::previewSound(const QString &tone)
@@ -435,9 +606,68 @@ QString ClockEngine::formatCountdownSeconds(int totalSeconds)
         .arg(seconds, 2, 10, QLatin1Char('0'));
 }
 
+QString ClockEngine::formatRepeatDays(const QVariantList &repeatDays)
+{
+    static const QStringList kNames = {
+        QStringLiteral("Sun"), QStringLiteral("Mon"), QStringLiteral("Tue"),
+        QStringLiteral("Wed"), QStringLiteral("Thu"), QStringLiteral("Fri"),
+        QStringLiteral("Sat"),
+    };
+
+    QList<int> days;
+    QSet<int> seen;
+    for (const QVariant &v : repeatDays) {
+        const int d = v.toInt();
+        if (d >= 0 && d <= 6 && !seen.contains(d)) {
+            seen.insert(d);
+            days.append(d);
+        }
+    }
+    std::sort(days.begin(), days.end());
+
+    if (days.isEmpty()) return QStringLiteral("Once");
+    if (days.size() == 7) return QStringLiteral("Every day");
+    if (days == QList<int>{1, 2, 3, 4, 5}) return QStringLiteral("Weekdays");
+    if (days == QList<int>{0, 6}) return QStringLiteral("Weekends");
+
+    QStringList labels;
+    for (int d : days) labels << kNames.at(d);
+    return labels.join(QStringLiteral(" · "));
+}
+
+QDateTime ClockEngine::computeNextOccurrence(const QVariantMap &alarm, const QDateTime &now)
+{
+    if (!alarm.value(QStringLiteral("enabled")).toBool()) {
+        return {};
+    }
+
+    const qint64 snoozedUntil = alarm.value(QStringLiteral("snoozedUntilMs")).toLongLong();
+    if (snoozedUntil > now.toMSecsSinceEpoch()) {
+        return QDateTime::fromMSecsSinceEpoch(snoozedUntil);
+    }
+
+    const int hour = alarm.value(QStringLiteral("hour")).toInt();
+    const int minute = alarm.value(QStringLiteral("minute")).toInt();
+    const QVariantList repeatDays = alarm.value(QStringLiteral("repeatDays")).toList();
+
+    for (int dayOffset = 0; dayOffset <= 7; ++dayOffset) {
+        const QDate candidateDate = now.date().addDays(dayOffset);
+        const QDateTime candidate(candidateDate, QTime(hour, minute, 0));
+        if (candidate <= now) {
+            continue;
+        }
+        if (repeatDays.isEmpty() || repeatDays.contains(toJsDayOfWeek(candidateDate))) {
+            return candidate;
+        }
+    }
+
+    return {};
+}
+
 void ClockEngine::onTick()
 {
     refreshClockSnapshot();
+    evaluateAlarms(m_now);
 
     if (m_timerRunning) {
         const qint64 elapsed = m_timerClock.restart();
@@ -445,7 +675,12 @@ void ClockEngine::onTick()
         if (m_timerRemainingMs == 0) {
             m_timerRunning = false;
             m_timerFinished = true;
-            m_audioService.playChimeOnce(m_defaultTone);
+            triggerRing(
+                QStringLiteral("timer"),
+                QStringLiteral("timer-active"),
+                m_timerLabel,
+                QStringLiteral("Timer complete"),
+                m_defaultTone);
         }
         emit timerChanged();
     }
@@ -463,7 +698,99 @@ void ClockEngine::refreshClockSnapshot()
     emit timeUpdated();
     if (minuteChanged) {
         emit worldClocksChanged();
+        emit alarmsChanged();
     }
+}
+
+void ClockEngine::evaluateAlarms(const QDateTime &now)
+{
+    const qint64 nowMs = now.toMSecsSinceEpoch();
+    const int todayDow = toJsDayOfWeek(now.date());
+
+    for (int i = 0; i < m_alarms.size(); ++i) {
+        QVariantMap alarm = m_alarms.at(i).toMap();
+        if (!alarm.value(QStringLiteral("enabled")).toBool()) continue;
+
+        const QString id = alarm.value(QStringLiteral("id")).toString();
+        const qint64 snoozedUntil = alarm.value(QStringLiteral("snoozedUntilMs")).toLongLong();
+        const QVariantList repeatDays = alarm.value(QStringLiteral("repeatDays")).toList();
+        const int hour = alarm.value(QStringLiteral("hour")).toInt();
+        const int minute = alarm.value(QStringLiteral("minute")).toInt();
+
+        QString triggerKey;
+        if (snoozedUntil > 0 && nowMs >= snoozedUntil) {
+            triggerKey = QStringLiteral("%1:snooze:%2").arg(id).arg(snoozedUntil);
+        } else if ((repeatDays.isEmpty() || repeatDays.contains(todayDow)) &&
+                   now.time().hour() == hour &&
+                   now.time().minute() == minute &&
+                   now.time().second() == 0) {
+            triggerKey = QStringLiteral("%1:%2-%3:%4")
+                             .arg(id, now.date().toString(Qt::ISODate))
+                             .arg(hour)
+                             .arg(minute);
+        }
+
+        if (!triggerKey.isEmpty() && m_lastTriggeredKeys.value(id) != triggerKey) {
+            m_lastTriggeredKeys.insert(id, triggerKey);
+            if (repeatDays.isEmpty()) {
+                alarm.insert(QStringLiteral("enabled"), false);
+            }
+            alarm.insert(QStringLiteral("snoozedUntilMs"), qint64(0));
+            m_alarms.replace(i, alarm);
+            persistState();
+            syncSystemdNextAlarm();
+            emit alarmsChanged();
+
+            triggerRing(
+                QStringLiteral("alarm"),
+                id,
+                alarm.value(QStringLiteral("label")).toString(),
+                QStringLiteral("%1:%2").arg(hour, 2, 10, QLatin1Char('0')).arg(minute, 2, 10, QLatin1Char('0')),
+                alarm.value(QStringLiteral("tone")).toString());
+            break;
+        }
+    }
+}
+
+void ClockEngine::syncSystemdNextAlarm()
+{
+    QDateTime soonest;
+    QString soonestId;
+    QString soonestLabel;
+    const QDateTime now = QDateTime::currentDateTime();
+
+    for (const QVariant &entry : m_alarms) {
+        const QVariantMap map = entry.toMap();
+        const QDateTime occ = computeNextOccurrence(map, now);
+        if (!occ.isValid()) continue;
+        if (!soonest.isValid() || occ < soonest) {
+            soonest = occ;
+            soonestId = map.value(QStringLiteral("id")).toString();
+            soonestLabel = map.value(QStringLiteral("label")).toString();
+        }
+    }
+
+    if (soonest.isValid()) {
+        m_systemdAlarmService.syncNextAlarm(soonest, soonestId, soonestLabel);
+    } else {
+        m_systemdAlarmService.clearScheduledAlarm();
+    }
+}
+
+void ClockEngine::triggerRing(
+    const QString &kind,
+    const QString &sourceId,
+    const QString &title,
+    const QString &subtitle,
+    const QString &tone)
+{
+    m_ringing = true;
+    m_ringingKind = kind;
+    m_ringingSourceId = sourceId;
+    m_ringingTitle = title.isEmpty() ? QStringLiteral("Alarm") : title;
+    m_ringingSubtitle = subtitle;
+    m_audioService.startRingLoop(tone.isEmpty() ? m_defaultTone : tone);
+    emit ringingChanged();
 }
 
 void ClockEngine::persistState()
@@ -476,6 +803,8 @@ void ClockEngine::persistState()
     state.insert(QStringLiteral("showSeconds"), m_showSeconds);
     state.insert(QStringLiteral("showAnalogDial"), m_showAnalogDial);
     state.insert(QStringLiteral("defaultTone"), m_defaultTone);
+    state.insert(QStringLiteral("worldCities"), QJsonArray::fromVariantList(m_worldCities));
+    state.insert(QStringLiteral("alarms"), QJsonArray::fromVariantList(m_alarms));
     m_storageService.saveState(state);
 }
 
@@ -490,4 +819,11 @@ void ClockEngine::restoreState()
     m_showSeconds = state.value(QStringLiteral("showSeconds")).toBool(m_showSeconds);
     m_showAnalogDial = state.value(QStringLiteral("showAnalogDial")).toBool(m_showAnalogDial);
     m_defaultTone = state.value(QStringLiteral("defaultTone")).toString(m_defaultTone);
+
+    if (state.contains(QStringLiteral("worldCities")) && state.value(QStringLiteral("worldCities")).isArray()) {
+        m_worldCities = state.value(QStringLiteral("worldCities")).toArray().toVariantList();
+    }
+    if (state.contains(QStringLiteral("alarms")) && state.value(QStringLiteral("alarms")).isArray()) {
+        m_alarms = state.value(QStringLiteral("alarms")).toArray().toVariantList();
+    }
 }

@@ -40,7 +40,7 @@ export function TopNav({
           }}
           className="font-display text-lg font-bold tracking-tight text-[var(--m3-on-surface)] whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[var(--m3-primary)] rounded"
         >
-          Meridian
+          Clock (ഘടികാരം)
         </button>
 
         <nav aria-label="Primary navigation" className="flex items-center gap-8">
@@ -110,7 +110,7 @@ export function TopNav({
             </button>
           )}
           <span className="font-display text-base font-semibold tracking-tight text-[var(--m3-on-surface)] truncate">
-            {showSettings ? 'Settings' : `Meridian · ${TAB_TITLES[activeTab]}`}
+            {showSettings ? 'Settings' : activeTab === 'clock' ? 'Clock (ഘടികാരം)' : TAB_TITLES[activeTab]}
           </span>
         </div>
 

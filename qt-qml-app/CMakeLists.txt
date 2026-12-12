@@ -14,6 +14,8 @@ find_package(Qt6 6.5 REQUIRED COMPONENTS
     Network
 )
 
+find_package(Qt6 QUIET COMPONENTS Multimedia)
+
 qt_standard_project_setup(REQUIRES 6.5)
 
 qt_add_executable(meridian-clock
@@ -24,6 +26,8 @@ qt_add_executable(meridian-clock
     src/services/AudioService.cpp
     src/services/StorageService.h
     src/services/StorageService.cpp
+    src/services/SystemdAlarmService.h
+    src/services/SystemdAlarmService.cpp
 )
 
 target_include_directories(meridian-clock PRIVATE
@@ -60,6 +64,11 @@ target_link_libraries(meridian-clock PRIVATE
     Qt6::Network
 )
 
+if(Qt6Multimedia_FOUND)
+    target_compile_definitions(meridian-clock PRIVATE MERIDIAN_HAS_MULTIMEDIA)
+    target_link_libraries(meridian-clock PRIVATE Qt6::Multimedia)
+endif()
+
 if(ANDROID)
     set_target_properties(meridian-clock PROPERTIES
         QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/android"
@@ -93,8 +102,14 @@ if(NOT ANDROID)
         src/services/AudioService.cpp
         src/services/StorageService.h
         src/services/StorageService.cpp
+        src/services/SystemdAlarmService.h
+        src/services/SystemdAlarmService.cpp
     )
     target_include_directories(tst_clockengine PRIVATE src/logic src/services)
     target_link_libraries(tst_clockengine PRIVATE Qt6::Core Qt6::Gui Qt6::Test)
+    if(Qt6Multimedia_FOUND)
+        target_compile_definitions(tst_clockengine PRIVATE MERIDIAN_HAS_MULTIMEDIA)
+        target_link_libraries(tst_clockengine PRIVATE Qt6::Multimedia)
+    endif()
     add_test(NAME tst_clockengine COMMAND tst_clockengine)
 endif()

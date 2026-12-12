@@ -80,13 +80,13 @@
 
 @layer base {
   html {
-    font-family: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'DM Sans', 'Noto Sans Malayalam', -apple-system, BlinkMacSystemFont, sans-serif;
     background-color: var(--m3-surface);
     color: var(--m3-on-surface);
   }
 
   h1, h2, h3, .font-display {
-    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-family: 'Plus Jakarta Sans', 'Noto Sans Malayalam', -apple-system, BlinkMacSystemFont, sans-serif;
   }
 
   .font-mono-tabular {

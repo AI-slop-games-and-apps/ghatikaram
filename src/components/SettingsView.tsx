@@ -302,10 +302,10 @@ export function SettingsView({
 
       {/* Tab 3: About & Source Details */}
       {activeSubTab === 'about' && (
-        <div role="tabpanel" aria-label="About Meridian Clock" className="mt-6 space-y-3.5">
+        <div role="tabpanel" aria-label="About Clock (ഘടികാരം)" className="mt-6 space-y-3.5">
           <div className="rounded-2xl bg-[var(--m3-surface-container-low)] px-5 py-4">
             <p className="text-[15px] font-semibold text-[var(--m3-on-surface)]">
-              Meridian Clock
+              Clock (ഘടികാരം)
             </p>
             <p className="mt-1 text-sm text-[var(--m3-on-surface-variant)]">
               Version 1.0.0 <span aria-hidden="true">·</span> Package ID:{' '}

@@ -99,7 +99,7 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build fakeroot dpkg-dev pkg-config \
-            qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools \
+            qt6-base-dev qt6-declarative-dev qt6-declarative-dev-tools qt6-multimedia-dev \
             qml6-module-qtquick qml6-module-qtquick-controls \
             qml6-module-qtquick-layouts qml6-module-qtquick-templates \
             qml6-module-qtquick-window libgl1-mesa-dev
@@ -157,7 +157,7 @@ jobs:
           host: 'linux'
           target: 'desktop'
           arch: 'linux_gcc_64'
-          modules: 'qtshadertools'
+          modules: 'qtshadertools qtmultimedia'
           dir: '${{ runner.temp }}/qt-host'
           cache: true
 
@@ -168,7 +168,7 @@ jobs:
           host: 'all_os'
           target: 'android'
           arch: '${{ matrix.qt_arch }}'
-          modules: 'qtshadertools'
+          modules: 'qtshadertools qtmultimedia'
           dir: '${{ runner.temp }}/qt-android'
           cache: true
 
@@ -241,9 +241,9 @@ jobs:
             git push -f origin refs/tags/latest
             sleep 3
             if retry gh release view latest >/dev/null 2>&1; then
-              retry gh release edit latest --target "$GITHUB_SHA" --title "Meridian Clock (Latest)"
+              retry gh release edit latest --target "$GITHUB_SHA" --title "ghaṭikāraṁ (Latest)"
               retry gh release upload latest release-artifacts/* --clobber
             else
-              retry gh release create latest release-artifacts/* --title "Meridian Clock (Latest)" --notes "Rolling cross-platform build for Debian Linux and Android."
+              retry gh release create latest release-artifacts/* --title "ghaṭikāraṁ (Latest)" --notes "Rolling cross-platform build for Debian Linux and Android."
             fi
           fi

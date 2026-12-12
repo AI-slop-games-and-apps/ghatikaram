@@ -27,7 +27,7 @@ Section: utils
 Priority: optional
 Architecture: ${ARCH}
 Maintainer: Meridian Clock Contributors <maintainers@example.org>
-Depends: libc6, libstdc++6, libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6qml6, libqt6quick6, libqt6quickcontrols2-6, libqt6network6t64 | libqt6network6, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window
+Depends: libc6, libstdc++6, libqt6core6t64 | libqt6core6, libqt6gui6t64 | libqt6gui6, libqt6qml6, libqt6quick6, libqt6quickcontrols2-6, libqt6network6t64 | libqt6network6, libqt6multimedia6t64 | libqt6multimedia6, qml6-module-qtquick, qml6-module-qtquick-controls, qml6-module-qtquick-layouts, qml6-module-qtquick-templates, qml6-module-qtquick-window
 Description: Material 3 Clock application for Debian Linux
  Meridian Clock provides a live analog and digital world clock, alarms,
  countdown timers, and a precision lap stopwatch with Material 3 styling.

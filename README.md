@@ -1,4 +1,4 @@
-# Meridian Clock
+# ghaṭikāraṁ
 
 Cross-platform Material 3 clock application shipping simultaneously to **Web (GitHub Pages)**, **Debian Linux (`.deb` for `amd64` and `arm64`)**, and **Android (`.apk` for `arm64-v8a` and `armeabi-v7a`)** from a single repository.
 
@@ -7,11 +7,12 @@ Cross-platform Material 3 clock application shipping simultaneously to **Web (Gi
 Both targets follow the same unidirectional layering so features map file-for-file:
 
 ```text
-UI (React / Qt QML) -> App Logic (src/utils + hooks / ClockEngine) -> Platform Services (AudioService, StorageService)
+UI (React / Qt QML) -> App Logic (src/utils + hooks / ClockEngine) -> Platform Services (AudioService, StorageService, SystemdAlarmService)
 ```
 
 - UI components never call browser or OS APIs directly.
-- Light and Dark Material 3 tokens (seed `#006874`) are mirrored between `src/index.css` and `qt-qml-app/qml/MaterialTheme.qml`.
+- Light and Dark Material 3 tokens (4 selectable color seeds) are mirrored between `src/utils/themeSeeds.ts` and `qt-qml-app/qml/MaterialTheme.qml`.
+- On Debian Linux, `SystemdAlarmService` automatically schedules a `systemd --user` timer (`AccuracySec=1s`) 15 seconds before the next enabled alarm so the app launches in time and rings cleanly even if previously closed.
 - All timekeeping, world timezone calculations, and alarm/timer chimes run 100% locally.
 
 ## Repository Map

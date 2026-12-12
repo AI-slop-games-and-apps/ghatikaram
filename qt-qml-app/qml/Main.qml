@@ -11,7 +11,7 @@ ApplicationWindow {
     minimumWidth: 360
     minimumHeight: 600
     visible: true
-    title: qsTr("Meridian Clock")
+    title: qsTr("Clock (ഘടികാരം)")
     color: MaterialTheme.surface
 
     Material.theme: MaterialTheme.dark ? Material.Dark : Material.Light
@@ -25,6 +25,16 @@ ApplicationWindow {
     Component.onCompleted: {
         MaterialTheme.dark = clockEngine.darkTheme
         MaterialTheme.colorSeed = clockEngine.colorSeed
+    }
+
+    Connections {
+        target: clockEngine
+        function onAlarmWakeRequested() {
+            window.showingSettings = false
+            window.currentTab = 1
+            window.raise()
+            window.requestActivate()
+        }
     }
 
     header: ToolBar {
@@ -47,7 +57,7 @@ ApplicationWindow {
             spacing: 16
 
             Label {
-                text: qsTr("Meridian")
+                text: qsTr("Clock (ഘടികാരം)")
                 font.pixelSize: 18
                 font.bold: true
                 color: MaterialTheme.onSurface
@@ -183,6 +193,90 @@ ApplicationWindow {
                             color: active ? MaterialTheme.onSurface : MaterialTheme.onSurfaceVariant
                         }
                     }
+                }
+            }
+        }
+    }
+
+    // Modal Ringing Overlay for Alarms & Timers
+    Popup {
+        id: ringOverlay
+        visible: clockEngine.ringing
+        modal: true
+        focus: true
+        closePolicy: Popup.NoAutoClose
+        anchors.centerIn: Overlay.overlay
+        width: Math.min(window.width - 32, 420)
+        padding: 24
+
+        background: Rectangle {
+            radius: MaterialTheme.radiusDialog
+            color: MaterialTheme.surfaceContainerLowest
+            border.color: MaterialTheme.outlineVariant
+            border.width: 1
+        }
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: 12
+
+            Rectangle {
+                Layout.alignment: Qt.AlignHCenter
+                width: 56
+                height: 56
+                radius: 16
+                color: MaterialTheme.primaryContainer
+
+                VectorIcon {
+                    anchors.centerIn: parent
+                    iconName: "alarm"
+                    color: MaterialTheme.onPrimaryContainer
+                    width: 28
+                    height: 28
+                }
+            }
+
+            Label {
+                Layout.alignment: Qt.AlignHCenter
+                text: clockEngine.ringingKind === "alarm" ? qsTr("Alarm Ringing") : qsTr("Timer Complete")
+                font.pixelSize: 13
+                font.bold: true
+                color: MaterialTheme.primary
+            }
+
+            Label {
+                Layout.alignment: Qt.AlignHCenter
+                text: clockEngine.ringingTitle
+                font.pixelSize: 22
+                font.bold: true
+                color: MaterialTheme.onSurface
+            }
+
+            Label {
+                Layout.alignment: Qt.AlignHCenter
+                text: clockEngine.ringingSubtitle
+                font.pixelSize: 15
+                font.family: "monospace"
+                color: MaterialTheme.onSurfaceVariant
+            }
+
+            RowLayout {
+                Layout.fillWidth: true
+                Layout.topMargin: 12
+                spacing: 12
+
+                Button {
+                    visible: clockEngine.ringingKind === "alarm"
+                    Layout.fillWidth: true
+                    text: qsTr("Snooze 9 min")
+                    onClicked: clockEngine.snoozeRing(9)
+                }
+
+                Button {
+                    Layout.fillWidth: true
+                    highlighted: true
+                    text: qsTr("Dismiss")
+                    onClicked: clockEngine.dismissRing()
                 }
             }
         }
